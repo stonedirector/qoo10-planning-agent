@@ -19,3 +19,8 @@ langchain-anthropic>=0.3.0
 langchain-core>=0.3.0
 pydantic>=2.0.0
 pyyaml>=6.0
+
+# Evidence Collectors
+exa-py>=2.0.0
+youtube-transcript-api>=1.0.0
+playwright>=1.40.0
