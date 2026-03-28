@@ -62,32 +62,8 @@ async def _get_transcript(video_id: str) -> str | None:
         return None
 
 
-async def _summarize_transcript(transcript: str, topic: str, video_id: str) -> EvidenceItem | None:
-    """자막을 LLM으로 요약하여 EvidenceItem 생성."""
-    from langchain_anthropic import ChatAnthropic
-    llm = ChatAnthropic(
-        model=AGENT_MODELS["evidence"],
-        api_key=os.environ.get("ANTHROPIC_API_KEY", ""),
-        max_tokens=512,
-        temperature=0.2,
-    )
-    prompt = f"""다음 YouTube 자막에서 '{topic}' 관련 핵심 인사이트를 한 문단으로 요약:
-
-{transcript[:1500]}"""
-
-    response = await llm.ainvoke([{"role": "user", "content": prompt}])
-    return EvidenceItem(
-        claim=response.content[:500],
-        supports=True,
-        confidence=0.80,
-        tier=2,
-        source_url=f"https://youtube.com/watch?v={video_id}",
-        source_type="youtube_transcript",
-    )
-
-
 async def collect_youtube_insights(evidence_needed: list[str], topic: str) -> list[EvidenceItem]:
-    """YouTube 영상 자막에서 인사이트 추출."""
+    """YouTube 영상 자막 수집. 요약은 Claude Code가 나중에 수행."""
     video_ids = await _find_video_ids(topic)
     if not video_ids:
         return []
@@ -97,8 +73,14 @@ async def collect_youtube_insights(evidence_needed: list[str], topic: str) -> li
         transcript = await _get_transcript(vid)
         if not transcript:
             continue
-        item = await _summarize_transcript(transcript, topic, vid)
-        if item:
-            items.append(item)
+        # 자막 원문을 그대로 저장 (요약은 Claude Code가 수행)
+        items.append(EvidenceItem(
+            claim=transcript[:500],
+            supports=True,
+            confidence=0.80,
+            tier=2,
+            source_url=f"https://youtube.com/watch?v={vid}",
+            source_type="youtube_transcript",
+        ))
 
     return items

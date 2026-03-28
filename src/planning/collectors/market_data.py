@@ -58,35 +58,16 @@ async def _search_exa(need: str, topic: str) -> EvidenceItem | None:
         return None
 
 
-async def _search_llm(need: str, topic: str) -> EvidenceItem:
-    """LLM fallback (Tier 4)."""
-    from langchain_anthropic import ChatAnthropic
-    llm = ChatAnthropic(
-        model=AGENT_MODELS["evidence"],
-        api_key=os.environ.get("ANTHROPIC_API_KEY", ""),
-        max_tokens=1024,
-        temperature=0.2,
-    )
-    prompt = f"""다음 항목에 대한 데이터를 제공하세요:
-항목: {need}
-주제: {topic}
-가능하면 구체적 수치와 출처를 포함하세요.
-한 문단으로 답변하세요."""
-
-    response = await llm.ainvoke([{"role": "user", "content": prompt}])
-    return EvidenceItem(
-        claim=response.content[:500],
-        supports=True, confidence=0.4, tier=4,
-        source_type="ai_estimation",
-    )
-
-
 async def _search_for_evidence(need: str, topic: str) -> EvidenceItem:
-    """Exa 먼저 → LLM fallback."""
+    """Exa 먼저 → 없으면 수동 분석 표시."""
     exa_result = await _search_exa(need, topic)
     if exa_result:
         return exa_result
-    return await _search_llm(need, topic)
+    return EvidenceItem(
+        claim=f"{need}: Exa 검색 결과 없음 — 수동 분석 필요",
+        supports=True, confidence=0.3, tier=4,
+        source_type="pending_analysis",
+    )
 
 
 async def collect_market_data(evidence_needed: list[str], topic: str) -> list[EvidenceItem]:
