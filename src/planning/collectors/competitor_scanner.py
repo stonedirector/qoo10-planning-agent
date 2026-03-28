@@ -56,10 +56,9 @@ async def _search_competitor_exa(name: str, topic: str) -> EvidenceItem | None:
     try:
         result = await asyncio.to_thread(
             exa.search_and_contents,
-            f"{name} {topic} 公式 IR 戦略",
+            f"{name} affiliate influencer commerce ecommerce strategy 2024 2025",
             num_results=3,
             text=True,
-            use_autoprompt=True,
         )
         if not result.results:
             return None

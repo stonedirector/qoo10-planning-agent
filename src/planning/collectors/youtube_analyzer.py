@@ -24,7 +24,6 @@ async def _find_video_ids(topic: str, max_results: int = 3) -> list[str]:
             exa.search,
             f"{topic} site:youtube.com",
             num_results=max_results,
-            use_autoprompt=True,
         )
         ids = []
         for r in result.results:
