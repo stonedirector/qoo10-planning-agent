@@ -1,2 +1,4 @@
 data/qoo10_context.yaml
 evidence/
+__pycache__/
+*.pyc
