@@ -1,26 +1,17 @@
-# PPTX Generation
-python-pptx>=0.6.23
-
-# Gemini API (디자인 코드 생성)
-google-generativeai>=0.8.0
-
-# Document Parsing (레퍼런스 분석용)
-pypdf>=3.17.0
-pdfplumber>=0.10.0
-python-docx>=1.1.0
-
-# Charts (optional)
-matplotlib>=3.8.0
-Pillow>=10.0.0
-
-# Service Planning Agent
-langgraph>=0.4.0
-langchain-anthropic>=0.3.0
-langchain-core>=0.3.0
+# Core
 pydantic>=2.0.0
 pyyaml>=6.0
 
 # Evidence Collectors
 exa-py>=2.0.0
-youtube-transcript-api>=1.0.0
+youtube-transcript-api>=1.2.0
 playwright>=1.40.0
+
+# LangGraph (Mode B: API 기반 자동 파이프라인)
+langgraph>=0.4.0
+langchain-anthropic>=0.3.0
+langchain-core>=0.3.0
+
+# Testing
+pytest>=7.0.0
+pytest-asyncio>=0.21.0

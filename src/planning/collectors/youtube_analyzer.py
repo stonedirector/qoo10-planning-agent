@@ -1,11 +1,10 @@
-"""YouTube 자막 분석 — youtube-transcript-api + Exa 검색."""
+"""YouTube 자막 분석 — yt-dlp 검색 + Exa fallback + youtube-transcript-api."""
 from __future__ import annotations
-import os, re, asyncio
+import os, re, asyncio, subprocess, json, shutil
 from src.planning.schemas import EvidenceItem
-from src.planning.config import AGENT_MODELS
 
 
-def _get_exa_client():
+def _get_exa():
     api_key = os.environ.get("EXA_API_KEY")
     if not api_key:
         return None
@@ -13,21 +12,43 @@ def _get_exa_client():
     return Exa(api_key=api_key)
 
 
-async def _find_video_ids(topic: str, max_results: int = 3) -> list[str]:
-    """Exa로 관련 YouTube 영상 URL 검색 → video ID 추출."""
-    exa = _get_exa_client()
+async def _find_via_ytdlp(topic: str, max_results: int = 5) -> list[str]:
+    """yt-dlp ytsearch로 YouTube 영상 검색 (Exa보다 정확)."""
+    ytdlp = shutil.which("yt-dlp")
+    if not ytdlp:
+        return []
+    try:
+        proc = await asyncio.to_thread(
+            subprocess.run,
+            [
+                ytdlp, "--flat-playlist", "--print", "id",
+                f"ytsearch{max_results}:{topic}",
+            ],
+            capture_output=True, text=True, timeout=30,
+        )
+        if proc.returncode == 0 and proc.stdout.strip():
+            return [line.strip() for line in proc.stdout.strip().split("\n") if line.strip()]
+    except Exception:
+        pass
+    return []
+
+
+async def _find_via_exa(topic: str, max_results: int = 5) -> list[str]:
+    """Exa deep search로 YouTube 영상 검색 (fallback)."""
+    exa = _get_exa()
     if not exa:
         return []
-
     try:
-        result = await asyncio.to_thread(
+        r = await asyncio.to_thread(
             exa.search,
-            f"{topic} site:youtube.com",
+            f"{topic}",
+            type="deep",
             num_results=max_results,
+            include_domains=["youtube.com", "youtu.be"],
         )
         ids = []
-        for r in result.results:
-            match = re.search(r'(?:v=|youtu\.be/)([a-zA-Z0-9_-]{11})', r.url or "")
+        for hit in (r.results or []):
+            match = re.search(r'(?:v=|youtu\.be/)([a-zA-Z0-9_-]{11})', hit.url or "")
             if match:
                 ids.append(match.group(1))
         return ids
@@ -35,30 +56,42 @@ async def _find_video_ids(topic: str, max_results: int = 3) -> list[str]:
         return []
 
 
+async def _find_video_ids(topic: str, max_results: int = 5) -> list[str]:
+    """yt-dlp 우선 → Exa fallback으로 영상 검색."""
+    ids = await _find_via_ytdlp(topic, max_results)
+    if ids:
+        return ids
+    return await _find_via_exa(topic, max_results)
+
+
 async def _get_transcript(video_id: str) -> str | None:
-    """youtube-transcript-api로 자막 가져오기. 일본어 → 한국어 → 영어 순서."""
+    """youtube-transcript-api v1.2+로 자막 가져오기. 일본어 → 한국어 → 영어 순서."""
     from youtube_transcript_api import YouTubeTranscriptApi
 
+    api = YouTubeTranscriptApi()
+    # 언어 우선순위: ja → ko → en
+    for lang in ["ja", "ko", "en"]:
+        try:
+            result = await asyncio.to_thread(api.fetch, video_id, languages=[lang])
+            text = " ".join(s.text for s in result.snippets)
+            if text.strip():
+                return text[:3000]
+        except Exception:
+            continue
+    # 아무 자막이나
     try:
-        transcript_list = await asyncio.to_thread(
-            YouTubeTranscriptApi.list_transcripts, video_id
-        )
-        # 일본어 우선, 한국어, 영어 순
-        for lang in ["ja", "ko", "en"]:
+        transcript_list = await asyncio.to_thread(api.list, video_id)
+        for t in transcript_list:
             try:
-                transcript = transcript_list.find_transcript([lang])
-                entries = await asyncio.to_thread(transcript.fetch)
-                text = " ".join(e.text for e in entries)
-                return text[:2000]
+                result = await asyncio.to_thread(api.fetch, video_id, languages=[t.language_code])
+                text = " ".join(s.text for s in result.snippets)
+                if text.strip():
+                    return text[:3000]
             except Exception:
                 continue
-        # 아무 자막이나
-        for transcript in transcript_list:
-            entries = await asyncio.to_thread(transcript.fetch)
-            text = " ".join(e.text for e in entries)
-            return text[:2000]
     except Exception:
-        return None
+        pass
+    return None
 
 
 async def collect_youtube_insights(evidence_needed: list[str], topic: str) -> list[EvidenceItem]:
@@ -72,7 +105,6 @@ async def collect_youtube_insights(evidence_needed: list[str], topic: str) -> li
         transcript = await _get_transcript(vid)
         if not transcript:
             continue
-        # 자막 원문을 그대로 저장 (요약은 Claude Code가 수행)
         items.append(EvidenceItem(
             claim=transcript[:500],
             supports=True,
